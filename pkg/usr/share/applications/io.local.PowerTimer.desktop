@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Power Timer
+Comment=Schedule a shutdown or restart
+Exec=/usr/bin/power-timer
+Icon=io.local.PowerTimer
+Categories=Utility;GTK;
+Keywords=Shutdown;Restart;Reboot;Countdown;Power;
+Terminal=false

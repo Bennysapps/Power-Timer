@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Power Timer
+Exec=/usr/bin/power-timer --restore
+TryExec=/usr/bin/power-timer
+NoDisplay=true

@@ -1,0 +1,9 @@
+Package: power-timer-gnome
+Version: 1.0.0
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Power Timer <power-timer@example.invalid>
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (>= 1.4), systemd, gir1.2-ayatanaappindicator3-0.1, gir1.2-gtk-3.0
+Description: Power Timer for GNOME
+ Schedule a shutdown or restart in the active desktop session.

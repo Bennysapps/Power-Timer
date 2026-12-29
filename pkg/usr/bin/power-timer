@@ -1,0 +1,333 @@
+#!/usr/bin/python3
+import datetime as dt
+import json, os, sys, time, subprocess
+from pathlib import Path
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+from gi.repository import Adw, Gtk, Gio, GLib
+
+ID = 'io.local.PowerTimer'
+FILE = Path(GLib.get_user_state_dir()) / 'power-timer' / 'schedule.json'
+ACTIONS = ['Shut down', 'Restart', 'Test notification']
+REPEAT = ['Once', 'Daily', 'Weekdays', 'Weekly']
+def stamp(date, hour, minute):
+    local = dt.datetime.combine(date, dt.time(hour, minute))
+    value = local.timestamp()
+    if dt.datetime.fromtimestamp(value) != local:
+        raise ValueError('That time is skipped when the clocks change.')
+    return value
+
+def next_run(job, now):
+    repeat = job['repeat']
+    if not repeat:
+        return None
+    date = max(dt.date.fromisoformat(job['date']), dt.datetime.fromtimestamp(now).date())
+    for offset in range(15):
+        day = date + dt.timedelta(days=offset)
+        if repeat == 2 and day.weekday() >= 5:
+            continue
+        if repeat == 3 and day.weekday() != dt.date.fromisoformat(job['date']).weekday():
+            continue
+        try:
+            due = stamp(day, job['hour'], job['minute'])
+        except ValueError:
+            continue
+        if due > now:
+            return dict(job, due=due)
+    raise ValueError('No valid date found.')
+
+def scheduled(action, date, hour, minute, repeat, now):
+    if date < dt.datetime.fromtimestamp(now).date():
+        raise ValueError('Choose today or a later date.')
+    job = dict(action=action, date=date.isoformat(), hour=hour, minute=minute, repeat=repeat)
+    if repeat:
+        return next_run(job, now)
+    due = stamp(date, hour, minute)
+    if due <= now:
+        raise ValueError('Choose a time in the future.')
+    return dict(job, due=due)
+
+def countdown(action, minutes, now):
+    if minutes < 1:
+        raise ValueError('Choose at least one minute.')
+    return dict(action=action, due=now+minutes*60, repeat=0)
+
+def save(job):
+    FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    temp = FILE.with_suffix('.tmp')
+    temp.write_text(json.dumps(job))
+    temp.replace(FILE)
+
+def describe(job):
+    return dt.datetime.fromtimestamp(job['due']).strftime('%A %d %B %Y at %H:%M:%S')
+
+def remaining(seconds):
+    h, rem = divmod(seconds, 3600)
+    m, s = divmod(rem, 60)
+    return f'{h:02}:{m:02}:{s:02}', (f'{h}h {m:02}m' if h else f'{m:02}:{s:02}')
+
+def power(action):
+    command = ['poweroff', 'reboot'][action]
+    subprocess.run(['/usr/bin/systemctl', '--no-ask-password', command], check=True, timeout=20)
+
+def column(gap=12):
+    return Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=gap)
+
+def label(text, style):
+    return Gtk.Label(label=text, css_classes=[style], wrap=True, justify=Gtk.Justification.CENTER)
+
+def spin(limit, value):
+    w = Gtk.SpinButton.new_with_range(0, limit, 1)
+    w.set_numeric(True)
+    w.set_value(value)
+    w.set_width_chars(2)
+    w.set_wrap(True)
+    def padded(widget):
+        widget.set_text(f'{widget.get_value_as_int():02}')
+        return True
+    w.connect('output', padded)
+    padded(w)
+    return w
+
+class Timer(Adw.Application):
+    job = win = tray = None
+    last_label = None
+    def __init__(self):
+        super().__init__(application_id=ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+    def do_startup(self):
+        Adw.Application.do_startup(self)
+        cancel = Gio.SimpleAction.new('cancel', None)
+        cancel.connect('activate', lambda *_: self.cancel())
+        self.add_action(cancel)
+        try:
+            job = json.loads(FILE.read_text())
+            if job and job['due'] <= time.time():
+                job = next_run(job, time.time())
+                save(job)
+            if job:
+                self.activate_job(job)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, KeyError):
+            self.notify('Could not restore your timer', 'Open Power Timer to set a new one.')
+        GLib.timeout_add(500, self.tick)
+    def do_command_line(self, command):
+        args = command.get_arguments()[1:]
+        if '--cancel' in args:
+            self.cancel()
+        elif '--restore' not in args:
+            self.activate()
+        return 0
+    def notify(self, title, body, warning=False):
+        n = Gio.Notification.new(title)
+        n.set_body(body)
+        if warning:
+            n.set_priority(Gio.NotificationPriority.URGENT)
+            n.add_button('Cancel timer', 'app.cancel')
+        self.send_notification('warning' if warning else 'status', n)
+    def do_activate(self):
+        if self.win:
+            self.win.present()
+            return
+        self.win = Adw.ApplicationWindow(application=self, title='Power Timer', default_width=444, default_height=565)
+        self.win.set_hide_on_close(True)
+        self.win.connect('close-request', self.close_window)
+        main = column(0)
+        main.append(Adw.HeaderBar())
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        main.append(scroll)
+        self.pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        for side in ['top','bottom','start','end']:
+            getattr(self.pages, 'set_margin_'+side)(20)
+        scroll.set_child(Adw.Clamp(child=self.pages, maximum_size=480))
+        self.overlay = Adw.ToastOverlay(child=main)
+        self.win.set_content(self.overlay)
+        form = column(18)
+        self.pages.add_named(form, 'edit')
+        self.action = Adw.ComboRow(title='Action', model=Gtk.StringList.new(ACTIONS))
+        group = Adw.PreferencesGroup()
+        group.add(self.action)
+        form.append(group)
+        self.mode = Gtk.Stack(vhomogeneous=False)
+        form.append(Gtk.StackSwitcher(stack=self.mode, halign=Gtk.Align.CENTER))
+        form.append(self.mode)
+        fixed = Adw.PreferencesGroup()
+        self.mode.add_titled(fixed, 'date', 'Date & Time')
+        self.calendar = Gtk.Calendar()
+        initial = dt.datetime.now()+dt.timedelta(hours=1)
+        self.calendar.select_day(GLib.DateTime.new_local(initial.year,initial.month,initial.day,12,0,0))
+        self.day = Gtk.MenuButton()
+        pop = Gtk.Popover(child=self.calendar)
+        self.day.set_popover(pop)
+        def show_date(*_):
+            self.day.set_label(self.calendar.get_date().format('%a %d %b %Y'))
+        self.calendar.connect('day-selected', show_date)
+        show_date()
+        def row(group, title, widget):
+            r = Adw.ActionRow(title=title)
+            widget.set_valign(Gtk.Align.CENTER)
+            r.add_suffix(widget)
+            group.add(r)
+        row(fixed, 'Date', self.day)
+        self.hour, self.minute = spin(23,initial.hour), spin(59,initial.minute)
+        clock = Gtk.Box(spacing=4)
+        clock.append(self.hour)
+        clock.append(Gtk.Label(label=':'))
+        clock.append(self.minute)
+        row(fixed,'Time (24h)',clock)
+        self.repeat = Adw.ComboRow(title='Repeat', model=Gtk.StringList.new(REPEAT))
+        fixed.add(self.repeat)
+        duration = Adw.PreferencesGroup()
+        self.mode.add_titled(duration,'delay','Countdown')
+        self.hours, self.minutes = spin(99,0), spin(59,45)
+        row(duration,'Hours',self.hours)
+        row(duration,'Minutes',self.minutes)
+        form.append(label('Keep your computer awake and stay signed in. Save your work before the timer ends.', 'dim-label'))
+        start = Gtk.Button(label='Set Timer…', css_classes=['suggested-action','pill'], halign=Gtk.Align.CENTER)
+        start.connect('clicked', self.confirm)
+        form.append(start)
+        active = column(18)
+        active.set_valign(Gtk.Align.CENTER)
+        self.pages.add_named(active,'active')
+        active.append(Gtk.Image(icon_name='alarm-symbolic',pixel_size=56))
+        self.heading = label('', 'title-2')
+        self.left = label('', 'title-1')
+        self.when = label('', 'body')
+        for w in (self.heading,self.left,self.when):
+            active.append(w)
+        active.append(label('You can close this window. Keep your computer awake and stay signed in.', 'dim-label'))
+        cancel = Gtk.Button(label='Cancel Timer',css_classes=['destructive-action','pill'],halign=Gtk.Align.CENTER)
+        cancel.connect('clicked',lambda *_: self.cancel())
+        active.append(cancel)
+        self.refresh()
+        self.win.present()
+    def close_window(self,*_):
+        if not self.job:
+            self.quit()
+        return False
+    def confirm(self,*_):
+        try:
+            a = self.action.get_selected()
+            if self.mode.get_visible_child_name() == 'date':
+                day = dt.date.fromisoformat(self.calendar.get_date().format('%Y-%m-%d'))
+                job = scheduled(a,day,self.hour.get_value_as_int(),self.minute.get_value_as_int(),self.repeat.get_selected(),time.time())
+            else:
+                job = countdown(a,self.hours.get_value_as_int()*60+self.minutes.get_value_as_int(),time.time())
+        except ValueError as e:
+            self.overlay.add_toast(Adw.Toast(title=str(e)))
+            return
+        body = describe(job)+'\n'+REPEAT[job['repeat']]
+        body += '\n\n'+('Only a notification will appear.' if a==2 else 'Save your work first. Unsaved changes may be lost.')
+        dialog = Adw.MessageDialog(transient_for=self.win,heading=ACTIONS[a]+'?',body=body)
+        dialog.add_response('back','Go Back')
+        dialog.add_response('set','Start Timer')
+        dialog.set_close_response('back')
+        def respond(_, answer):
+            if answer != 'set':
+                return
+            if 'date' not in job:
+                job['due'] = time.time()+self.hours.get_value_as_int()*3600+self.minutes.get_value_as_int()*60
+            if job['due'] <= time.time():
+                self.overlay.add_toast(Adw.Toast(title='That time has passed.'))
+                return
+            try:
+                save(job)
+            except OSError:
+                self.overlay.add_toast(Adw.Toast(title='Could not save timer.'))
+                return
+            self.activate_job(job)
+        dialog.connect('response', respond)
+        dialog.present()
+    def activate_job(self, job):
+        if not self.job:
+            self.hold()
+            try:
+                self.tray = subprocess.Popen(['/usr/bin/python3','/usr/lib/power-timer/indicator.py'],stdin=subprocess.PIPE,text=True)
+            except OSError:
+                self.tray = None
+        self.job = job
+        self.warned = False
+        self.last_tick = time.time()
+        self.last_label = None
+        self.refresh()
+    def refresh(self):
+        if self.win:
+            self.pages.set_visible_child_name('active' if self.job else 'edit')
+            if self.job:
+                self.heading.set_label(ACTIONS[self.job['action']]+' in')
+                self.when.set_label(describe(self.job)+'\n'+REPEAT[self.job['repeat']])
+        if self.job:
+            self.display(max(0, int(self.job['due']-time.time()+0.999)))
+    def display(self, seconds):
+        full, short = remaining(seconds)
+        if self.win:
+            self.left.set_label(full)
+        if self.tray and self.last_label != short:
+            try:
+                print(short,file=self.tray.stdin,flush=True)
+                self.last_label = short
+            except OSError:
+                self.tray = None
+    def stop_job(self):
+        self.job = None
+        if self.tray:
+            try:
+                self.tray.stdin.close()
+            except OSError:
+                pass
+            self.tray = None
+        self.refresh()
+        self.release()
+        if self.win and not self.win.get_visible():
+            self.quit()
+    def cancel(self):
+        if self.job:
+            self.withdraw_notification('warning')
+            try:
+                save(None)
+            except OSError:
+                self.notify('Stopped for this session', 'Could not clear the saved timer. Check it at next login.')
+            self.stop_job()
+    def tick(self):
+        if not self.job:
+            return True
+        now = time.time()
+        delta = self.job['due']-now
+        interrupted = now-self.last_tick > 10
+        self.last_tick = now
+        action = self.job['action']
+        if delta > 0:
+            self.display(int(delta+0.999))
+            if delta <= 300 and not self.warned:
+                self.warned = True
+                self.notify(ACTIONS[action]+' soon', describe(self.job),True)
+            return True
+        self.withdraw_notification('warning')
+        try:
+            following = next_run(self.job,now)
+            save(following)
+        except (OSError, ValueError):
+            self.notify('Timer stopped','Could not update the saved schedule.')
+            self.stop_job()
+            return True
+        if following:
+            self.activate_job(following)
+        else:
+            self.stop_job()
+        if delta < -10 or interrupted:
+            self.notify('Missed timer','The scheduled time passed. No action was taken.')
+        elif action == 2:
+            self.notify('Test complete','Your timer finished. No power action was taken.')
+        else:
+            try:
+                power(action)
+            except (OSError, subprocess.SubprocessError):
+                self.notify('Power action failed','Check permissions and whether another app is blocking shutdown.')
+        return True
+
+if __name__ == '__main__':
+    if '--restore' in sys.argv and not FILE.exists():
+        sys.exit(0)
+    GLib.set_application_name('Power Timer')
+    sys.exit(Timer().run(sys.argv))

@@ -1,2 +1,35 @@
-# Power-Timer
-A simple, lightweight GNOME shutdown and restart timer for Ubuntu.
+# Power Timer
+
+A simple shutdown and restart timer for Ubuntu GNOME by **Bennysapps**.
+
+Choose a day and time, or start a countdown. Close the window and the timer keeps running. Reopen Power Timer to check the time left or cancel.
+
+## Install on Ubuntu
+
+Download the **.deb** file from [Releases](https://github.com/Bennysapps/Power-Timer/releases). Open it with App Centre, or run these commands in a terminal if you saved it in Downloads.
+
+```bash
+cd ~/Downloads
+sudo apt install ./power-timer-gnome_1.0.0_all.deb
+```
+
+Search for **Power Timer** in Applications. To try it safely, choose **Test notification**, set a one-minute countdown and start the timer.
+
+## Scheduling
+
+- Set one timer at a time. Choose once, daily, weekdays or weekly for calendar schedules.
+- Power Timer sends a warning five minutes beforehand, or immediately for shorter timers. Notification settings can affect whether you see it.
+- The top-bar countdown requires AppIndicator support.
+- Stay signed in and keep the computer awake. Future timers resume at login. Missed runs are skipped.
+- Save your work before shutdown or restart. Unsaved changes may be lost. System permissions or other applications can block the action.
+
+## Build from source
+
+Run `sh build.sh` from this folder on Ubuntu. The app uses Python 3, GTK 4 and libadwaita. Package dependencies are listed in `pkg/DEBIAN/control`.
+
+To run the checks with those dependencies installed, extract the built package in a fresh checkout and run the test script. The tests simulate power actions.
+
+```bash
+dpkg-deb -x power-timer-gnome_1.0.0_all.deb unpack
+/usr/bin/python3 check.py
+```
