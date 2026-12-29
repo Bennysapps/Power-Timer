@@ -1,11 +1,17 @@
-<img width="451" height="572" alt="Screenshot From 2026-12-29 10-28-16" src="https://github.com/user-attachments/assets/bb9d71f3-a2bb-4322-9afc-9ef4061f1b81" />
-<img width="451" height="572" alt="Screenshot From 2026-12-29 10-28-06" src="https://github.com/user-attachments/assets/38553dfb-43f7-4545-89f0-7a8439ff9c68" />
-<img width="451" height="572" alt="Screenshot From 2026-12-29 10-23-17" src="https://github.com/user-attachments/assets/8f75cf6f-3d30-4435-8e2a-658290e6a135" />
 # Power Timer
 
-A simple shutdown and restart timer for Ubuntu GNOME by **Bennysapps**.
+A simple, lightweight shutdown and restart timer for Ubuntu GNOME by **Bennysapps**.
 
 Choose a day and time, or start a countdown. Close the window and the timer keeps running. Reopen Power Timer to check the time left or cancel.
+
+## Screenshots
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/8f75cf6f-3d30-4435-8e2a-658290e6a135" width="32%" alt="Scheduled shutdown">
+  <img src="https://github.com/user-attachments/assets/bb9d71f3-a2bb-4322-9afc-9ef4061f1b81" width="32%" alt="Countdown timer">
+  <img src="https://github.com/user-attachments/assets/38553dfb-43f7-4545-89f0-7a8439ff9c68" width="32%" alt="Restart confirmation">
+</p>
+
 
 ## Install on Ubuntu
 
