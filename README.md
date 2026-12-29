@@ -1,3 +1,4 @@
+<img width="451" height="572" alt="Screenshot From 2026-12-29 10-23-17" src="https://github.com/user-attachments/assets/8f75cf6f-3d30-4435-8e2a-658290e6a135" />
 # Power Timer
 
 A simple shutdown and restart timer for Ubuntu GNOME by **Bennysapps**.
