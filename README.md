@@ -1,3 +1,5 @@
+<img width="451" height="572" alt="Screenshot From 2026-12-29 10-28-16" src="https://github.com/user-attachments/assets/bb9d71f3-a2bb-4322-9afc-9ef4061f1b81" />
+<img width="451" height="572" alt="Screenshot From 2026-12-29 10-28-06" src="https://github.com/user-attachments/assets/38553dfb-43f7-4545-89f0-7a8439ff9c68" />
 <img width="451" height="572" alt="Screenshot From 2026-12-29 10-23-17" src="https://github.com/user-attachments/assets/8f75cf6f-3d30-4435-8e2a-658290e6a135" />
 # Power Timer
 
