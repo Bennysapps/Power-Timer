@@ -1,5 +1,5 @@
 # Power Timer
-
+![Downloads](https://img.shields.io/github/downloads/Bennysapps/Power-Timer/total)
 A simple, lightweight shutdown and restart timer for Ubuntu GNOME by **Bennysapps**.
 
 Choose a day and time, or start a countdown. Close the window and the timer keeps running. Reopen Power Timer to check the time left or cancel.
